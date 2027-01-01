@@ -1,0 +1,28 @@
+#!/bin/sh
+# stardew-idle (cron every 5 min): stops the Stardew server when nobody is playing.
+# Stops after 30 min of nobody online, but only on a fresh day (time 06:00) so nothing unsaved is lost.
+# Idle for 12 h in the middle of a day: sends a notification instead of stopping.
+# Start again from the "Stardew Server" switch in Home Assistant (or: docker start stardew).
+S=/opt/log/stardew-idle.since
+NOTE=/opt/log/stardew-idle.notified
+LOG=/opt/log/stardew-idle.log
+[ "$(docker inspect -f '{{.State.Running}}' stardew 2>/dev/null)" = true ] || { rm -f "$S" "$NOTE"; exit 0; }
+line=$(WAIT=5 sdv status 2>/dev/null | grep -E '^(spring|summer|fall|winter) [0-9]+ Y[0-9]+' | tail -1)
+[ -n "$line" ] || exit 0
+online=$(echo "$line" | sed -n "s/.*online: *//p" | tr -d "\r ")
+t=$(echo "$line" | sed -n 's/.*time \([0-9]*\),.*/\1/p')
+now=$(date +%s)
+if [ "$online" != "Host" ] && [ -n "$online" ]; then rm -f "$S" "$NOTE"; exit 0; fi
+[ -f "$S" ] || echo "$now" > "$S"
+idle=$(( (now - $(cat "$S")) / 60 ))
+if [ "$t" = 600 ] && [ "$idle" -ge 30 ]; then
+	echo "$(date '+%F %T') idle ${idle} min at 06:00, stopping" >> "$LOG"
+	docker stop -t 40 stardew >/dev/null 2>&1
+	rm -f "$S" "$NOTE"
+	notify "Stardew server stopped" "Nobody was playing for ${idle} minutes. Start it again from the Stardew Server switch in Home Assistant."
+elif [ "$idle" -ge 720 ] && [ ! -f "$NOTE" ]; then
+	touch "$NOTE"
+	echo "$(date '+%F %T') idle ${idle} min mid-day (time $t), not stopping" >> "$LOG"
+	notify "Stardew server idle" "Nobody has played for $((idle/60)) hours, but the day is unfinished (time $t). Stopping now would lose that day's progress. Turn the Stardew Server switch off in Home Assistant if that is fine."
+fi
+exit 0

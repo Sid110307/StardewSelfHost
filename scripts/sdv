@@ -1,0 +1,46 @@
+#!/bin/sh
+# Stardew console without a terminal: sdv <command>   (sdv help for the cheat sheet)
+L=/opt/stardew/config/StardewValley/ErrorLogs/SMAPI-latest.txt
+
+run() {
+    n=$(wc -l < "$L")
+    docker exec stardew tmux send-keys -t smapi -l "$*"
+    docker exec stardew tmux send-keys -t smapi Enter
+    sleep "${WAIT:-2}"
+    tail -n +$((n + 1)) "$L" | sed -e 's/^\[[0-9:]* [A-Z]* *[^]]*\] //' -e '/^\$>/d'
+}
+
+cheat() {
+cat <<'EOF'
+sdv status                 time, date, who is online
+sdv freeze on|off|auto     time frozen / running / frozen only when empty
+sdv time 0600              set the clock (24 h, HHMM, in steps of 10)
+sdv day 15                 set day of the month (1-28)
+sdv season spring|summer|fall|winter
+sdv year 2
+sdv money 50000            set the shared farm money
+sdv list <text>            find an item name or id (list_items)
+sdv log [lines]            last lines of the server log
+sdv <anything else>        sent as is, e.g. sdv help world_settime
+Items (player_add) and health/stamina only act on the bot called Host.
+Run those in your own game's SMAPI console, they work for your farmer there.
+EOF
+}
+
+c="$1"
+[ -z "$c" ] && { cheat; exit 0; }
+shift
+case "$c" in
+help)
+    if [ $# -eq 0 ]; then cheat; else run help "$@"; fi ;;
+status|players) run server_status ;;
+freeze) run server_freeze "${1:-auto}" ;;
+time) run world_settime "$@" ;;
+day) run world_setday "$@" ;;
+season) run world_setseason "$@" ;;
+year) run world_setyear "$@" ;;
+money) run player_setmoney "$@" ;;
+list) WAIT=3 run list_items "$@" | head -40 ;;
+log) tail -n "${1:-30}" "$L" | sed -e 's/^\[[0-9:]* [A-Z]* *[^]]*\] //' ;;
+*) run "$c" "$@" ;;
+esac

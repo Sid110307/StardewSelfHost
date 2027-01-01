@@ -1,0 +1,2 @@
+0 4 * * * /usr/bin/stardew-backup
+*/5 * * * * /usr/bin/stardew-idle
